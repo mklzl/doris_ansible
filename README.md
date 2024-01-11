@@ -26,13 +26,13 @@ Easy to use Doirs cluster operation and maintenance tool
         192.168.1.241
         192.168.1.243
 
-        ##集群cluster1中fe所在机器的ip
+        #集群cluster1中fe所在机器的ip
         [cluster1.frontends]
         192.168.1.239
         192.168.1.241
         192.168.1.243
 
-        ##集群cluster1中master节点所在的ip
+        #集群cluster1中master节点所在的ip
         [cluster1.master]
         192.168.1.241
 
