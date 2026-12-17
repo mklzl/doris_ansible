@@ -1,0 +1,8 @@
+{% for line in lookup('ansible.builtin.file', config_source, rstrip=false).splitlines() %}
+{% if not line is match('^\s*(' ~ (settings.keys() | join('|')) ~ ')\s*=') %}
+{{ line }}
+{% endif %}
+{% endfor %}
+{% for key, value in settings.items() %}
+{{ key }} = {{ value }}
+{% endfor %}

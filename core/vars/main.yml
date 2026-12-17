@@ -1,0 +1,31 @@
+---
+master_host: "{{ groups[cluster ~ '.master'] | first }}"
+master_address: "{{ [master_host] | doris_addresses(hostvars) | first }}"
+node_address: "{{ [inventory_hostname] | doris_addresses(hostvars) | first }}"
+broker_name: "{{ doris_broker_name | default('broker1') }}"
+components:
+  fe:
+    directory: fe
+    port: "{{ edit_log_port }}"
+    service_port: "{{ query_port }}"
+    show: SHOW FRONTENDS
+    role: FOLLOWER
+  be:
+    directory: be
+    port: "{{ heartbeat_service_port }}"
+    service_port: "{{ heartbeat_service_port }}"
+    show: SHOW BACKENDS
+    role: BACKEND
+  broker:
+    directory: apache_hdfs_broker
+    port: "{{ broker_ipc_port }}"
+    service_port: "{{ broker_ipc_port }}"
+    show: SHOW BROKER
+    role: "BROKER {{ broker_name }}"
+component_dir: "{{ doris_home }}/{{ components[component].directory }}"
+mysql_argv:
+  - "{{ doris_mysql_client | default('mysql') }}"
+  - --batch
+  - --host=127.0.0.1
+  - "--port={{ query_port }}"
+  - "--user={{ doris_mysql_user | default('root') }}"

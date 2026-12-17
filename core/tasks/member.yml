@@ -1,0 +1,24 @@
+---
+- name: Look up the requested endpoint
+  ansible.builtin.import_tasks: status.yml
+
+- name: Refuse to drop a leader or a non-follower
+  ansible.builtin.assert:
+    that:
+      - current_member.get('ismaster', '') | lower == 'false'
+      - current_member.get('role', '') | upper == 'FOLLOWER'
+  when: component == 'fe' and direction == 'in' and current_member | length > 0
+
+- name: "Apply {{ direction }} to {{ component }} on {{ address }}"
+  ansible.builtin.command:
+    argv: "{{ mysql_argv }}"
+    stdin: >-
+      ALTER SYSTEM {{ verb }} {{ components[component].role }}
+      "{{ address }}:{{ components[component].port }}";
+  delegate_to: "{{ master_host }}"
+  vars:
+    verb: "{{ 'ADD' if direction == 'out' else ('DECOMMISSION' if component == 'be' else 'DROP') }}"
+  when: >-
+    (direction == 'out' and not current_member) or
+    (direction == 'in' and current_member | length > 0 and
+     not (component == 'be' and current_member.get('systemdecommissioned', 'false') | lower == 'true'))

@@ -1,0 +1,13 @@
+---
+- name: "{{ operation }} {{ target_group }}"
+  hosts: "{{ cluster }}.{{ target_group }}"
+  remote_user: root
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../../conf/setup_vars.yml"
+    - "{{ playbook_dir }}/../vars/main.yml"
+  tasks:
+    - ansible.builtin.import_tasks: ../tasks/require_validation.yml
+    - name: Manage the service
+      ansible.builtin.import_tasks: ../tasks/service.yml

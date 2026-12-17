@@ -1,26 +1,11 @@
 ---
-- hosts: "{{ cluster }}.brokers"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-  tasks:
-    - name: stop all brokers
-      shell:
-        cmd: "sh {{ doris_home }}/apache_hdfs_broker/bin/stop_broker.sh"
-- hosts: "{{ cluster }}.backends"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-  tasks:
-    - name: stop all backends
-      shell:
-        cmd: "sh {{ doris_home }}/be/bin/stop_be.sh"
-- hosts: "{{ cluster }}.frontends"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-  tasks:
-    - name: stop all frontends
-      shell:
-        cmd: "sh {{ doris_home }}/fe/bin/stop_fe.sh"
+- ansible.builtin.import_playbook: plays/validate.yml
 
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: brokers, component: broker, operation: stop}
+
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: backends, component: be, operation: stop}
+
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: frontends, component: fe, operation: stop}

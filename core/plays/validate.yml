@@ -1,0 +1,74 @@
+---
+- name: Validate the selected cluster before changing hosts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - "{{ playbook_dir }}/../../conf/setup_vars.yml"
+    - "{{ playbook_dir }}/../vars/main.yml"
+  vars:
+    masters: "{{ groups.get(cluster ~ '.master', []) }}"
+    followers: "{{ groups.get(cluster ~ '.follower', []) }}"
+    frontends: "{{ groups.get(cluster ~ '.frontends', []) }}"
+    backends_group: "{{ groups.get(cluster ~ '.backends', []) }}"
+    brokers_group: "{{ groups.get(cluster ~ '.brokers', []) }}"
+  tasks:
+    - name: Check inventory, ports and identifiers
+      ansible.builtin.assert:
+        that:
+          - cluster is match('^[a-zA-Z0-9_-]+$')
+          - masters | length == 1
+          - masters | intersect(followers) | length == 0
+          - broker_name is match('^[a-zA-Z0-9_]+$')
+          - item | string is match('^[0-9]+$') and 0 < item | int <= 65535
+      loop: ["{{ query_port }}", "{{ edit_log_port }}", "{{ heartbeat_service_port }}", "{{ broker_ipc_port }}"]
+
+    - name: Check that service groups describe the same cluster
+      ansible.builtin.assert:
+        that:
+          - frontends | sort == (masters + followers) | sort
+          - (frontends + backends_group + brokers_group) | unique | sort == groups[cluster ~ '.doris_hosts'] | sort
+      when: scale_component is not defined
+
+    - name: Load optional legacy membership for comparison
+      ansible.builtin.include_vars:
+        file: "{{ playbook_dir }}/../../conf/{{ cluster }}.yml"
+        name: cluster_config
+      when: scale_component is not defined and (check_membership | default(false))
+
+    - name: Reject conflicting membership in the old cluster configuration
+      ansible.builtin.assert:
+        that:
+          - cluster_config.master is not defined or cluster_config.master == master_address
+          - cluster_config.follower is not defined or cluster_config.follower | doris_same_targets(followers | doris_addresses(hostvars))
+          - cluster_config.backends is not defined or cluster_config.backends | doris_same_targets(backends_group | doris_addresses(hostvars))
+          - cluster_config.brokers is not defined or cluster_config.brokers | doris_same_targets(brokers_group | doris_addresses(hostvars))
+      when: cluster_config is defined
+
+    - name: Validate scaling inputs
+      when: scale_component is defined
+      vars:
+        targets: "{{ groups.get(cluster ~ '.scale_' ~ scale_component, []) | doris_addresses(hostvars) }}"
+        legacy_file: "{{ playbook_dir }}/../../conf/scale_{{ scale_component }}_vars.yml"
+        legacy_key: "{{ {'fe': 'frontends', 'be': 'backends', 'broker': 'brokers'}[scale_component] }}"
+      block:
+        - name: Require an explicit direction and at least one target
+          ansible.builtin.assert:
+            that:
+              - action | default('') in ['in', 'out']
+              - targets | length > 0
+              - scale_component != 'fe' or master_address not in targets
+        - name: Read the old scale file if it still exists
+          ansible.builtin.include_vars:
+            file: "{{ legacy_file }}"
+            name: old_scale
+          when: legacy_file is file
+        - name: Reject conflicting legacy scale targets
+          ansible.builtin.assert:
+            that: old_scale[legacy_key] | doris_same_targets(targets)
+          when: old_scale is defined
+
+    - name: Mark validation complete for this run
+      ansible.builtin.set_fact:
+        doris_validated: true

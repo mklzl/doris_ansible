@@ -1,0 +1,14 @@
+---
+- name: "Read {{ component }} membership from Doris"
+  ansible.builtin.command:
+    argv: "{{ mysql_argv }}"
+    stdin: "{{ components[component].show }};"
+    strip_empty_ends: false
+  delegate_to: "{{ master_host }}"
+  register: membership
+  check_mode: false
+  changed_when: false
+
+- name: "Find {{ address }} by address and membership port"
+  ansible.builtin.set_fact:
+    current_member: "{{ membership.stdout | doris_member(component, address, components[component].port, broker_name) }}"

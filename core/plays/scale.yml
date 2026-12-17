@@ -1,0 +1,46 @@
+---
+- name: "Scale {{ component }} one host at a time"
+  hosts: "{{ cluster }}.scale_{{ component }}"
+  remote_user: root
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars_files:
+    - "{{ playbook_dir }}/../../conf/setup_vars.yml"
+    - "{{ playbook_dir }}/../../conf/{{ cluster }}.yml"
+    - "{{ playbook_dir }}/../vars/main.yml"
+  vars:
+    address: "{{ node_address }}"
+    direction: "{{ action }}"
+  tasks:
+    - ansible.builtin.import_tasks: ../tasks/require_validation.yml
+    - name: Prepare a new component
+      when: direction == 'out'
+      block:
+        - ansible.builtin.import_tasks: ../tasks/unpack.yml
+          vars:
+            package_file: "{{ doris_filepath }}"
+            package_dest: "{{ dest_filepath }}"
+            package_home: "{{ doris_home }}"
+        - ansible.builtin.import_tasks: ../tasks/configure.yml
+
+    - name: Register a follower before its initial helper connection
+      ansible.builtin.import_tasks: ../tasks/member.yml
+      when: component == 'fe' and direction == 'out'
+
+    - name: Start the new component
+      ansible.builtin.import_tasks: ../tasks/service.yml
+      vars:
+        operation: start
+        use_helper: "{{ component == 'fe' }}"
+      when: direction == 'out'
+
+    - name: Register the running component or request removal
+      ansible.builtin.import_tasks: ../tasks/member.yml
+      when: component != 'fe' or direction == 'in'
+
+    - name: Stop removed followers and brokers only after a successful DROP
+      ansible.builtin.import_tasks: ../tasks/service.yml
+      vars:
+        operation: stop
+      when: direction == 'in' and component != 'be' and current_member | length > 0

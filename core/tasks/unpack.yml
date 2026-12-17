@@ -1,0 +1,11 @@
+---
+- name: Create the package destination
+  ansible.builtin.file:
+    path: "{{ package_dest }}"
+    state: directory
+
+- name: Extract a new release without overwriting a deployed installation
+  ansible.builtin.unarchive:
+    src: "{{ package_file }}"
+    dest: "{{ package_dest }}"
+    creates: "{{ package_home }}"
