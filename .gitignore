@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+*.retry
+inventory.ini
+
+# Local deployment console
+.doris-console/

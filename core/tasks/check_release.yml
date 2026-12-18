@@ -1,0 +1,11 @@
+---
+- name: "Verify {{ component }} binaries and libraries before the rollout"
+  ansible.builtin.command:
+    argv: [test, "{{ item.flag }}", "{{ release_dir }}/{{ item.path }}"]
+  vars:
+    release_dir: "{{ stage.path }}/{{ newdoris_home | basename }}/{{ components[component].directory }}"
+  loop:
+    - {flag: -f, path: "bin/start_{{ component }}.sh"}
+    - {flag: -f, path: "bin/stop_{{ component }}.sh"}
+    - {flag: -d, path: lib}
+  changed_when: false

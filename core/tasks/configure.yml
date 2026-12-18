@@ -1,0 +1,27 @@
+---
+- name: Create the component data directory
+  ansible.builtin.file:
+    path: "{{ component_dir }}/{{ 'meta' if component == 'fe' else 'storage' }}"
+    state: directory
+  when: component != 'broker'
+
+- name: Install the component configuration with the cluster network and ports
+  ansible.builtin.template:
+    src: "../templates/component.conf.j2"
+    dest: "{{ component_dir }}/conf/{{ component }}.conf"
+    backup: true
+  vars:
+    config_source: "{{ fe_conf_path if component == 'fe' else be_conf_path }}"
+    settings: >-
+      {{ dict(priority_networks=fe_ip_conf, edit_log_port=edit_log_port, query_port=query_port)
+         if component == 'fe' else
+         dict(priority_networks=be_ip_conf, heartbeat_service_port=heartbeat_service_port) }}
+  when: component != 'broker'
+
+- name: Set the Broker IPC port
+  ansible.builtin.lineinfile:
+    path: "{{ component_dir }}/conf/apache_hdfs_broker.conf"
+    regexp: '^\s*broker_ipc_port\s*='
+    line: "broker_ipc_port = {{ broker_ipc_port }}"
+    backup: true
+  when: component == 'broker'

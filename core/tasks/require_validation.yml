@@ -1,0 +1,5 @@
+---
+- name: Require successful inventory validation
+  ansible.builtin.assert:
+    that: hostvars['localhost'].doris_validated | default(false)
+    fail_msg: Include localhost in the host limit so inventory validation runs first.

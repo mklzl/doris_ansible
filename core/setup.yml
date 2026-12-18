@@ -1,102 +1,44 @@
 ---
-- hosts: "{{ cluster }}.doris_hosts"
+- ansible.builtin.import_playbook: plays/validate.yml
+  vars:
+    check_membership: true
+
+- name: Install Doris and configure only the services assigned to each host
+  hosts: "{{ cluster }}.doris_hosts"
   remote_user: root
+  gather_facts: false
+  any_errors_fatal: true
   vars_files:
     - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
+    - "../conf/{{ cluster }}.yml"
+    - vars/main.yml
   tasks:
-  - name: decompress all Doris Software packages
-    unarchive:
-      src: "{{ doris_filepath }}"
-      dest: "{{ dest_filepath }}"
-      copy: yes
-  - name: mkdir meta 
-    file: 
-      path: "{{ doris_home }}/fe/meta"
-      state: directory
-  - name: mkdir storage
-    file: 
-      path: "{{ doris_home }}/be/storage"
-      state: directory
-  - name: scp fe.conf 
-    copy: 
-      src: "{{ fe_conf_path }}"
-      dest: "{{ doris_home }}/fe/conf/"
-      force: yes
-  - name: scp be.conf
-    copy: 
-      src: "{{ be_conf_path }}"
-      dest: "{{ doris_home }}/be/conf/"
-      force: yes
-  - name: export java home for start_fe
-    lineinfile: 
-      path: "{{ doris_home }}/fe/bin/start_fe.sh"
-      insertafter: "# java"
-      line: "export JAVA_HOME={{ java_home }}"
-  - name: export java home for broker
-    lineinfile:
-      path: "{{ doris_home }}/apache_hdfs_broker/bin/start_broker.sh"
-      insertafter: "# java"
-      line: "export JAVA_HOME={{ java_home }}"
+    - ansible.builtin.import_tasks: tasks/require_validation.yml
+    - ansible.builtin.import_tasks: tasks/unpack.yml
+      vars:
+        package_file: "{{ doris_filepath }}"
+        package_dest: "{{ dest_filepath }}"
+        package_home: "{{ doris_home }}"
+    - name: Configure assigned components
+      ansible.builtin.include_tasks: tasks/configure.yml
+      loop: [fe, be, broker]
+      loop_control:
+        loop_var: component
+      when: inventory_hostname in groups.get(cluster ~ '.' ~ group_name, [])
+      vars:
+        group_name: "{{ {'fe': 'frontends', 'be': 'backends', 'broker': 'brokers'}[component] }}"
 
-- hosts: "{{ cluster }}.master"
-  remote_user: root
-  vars_files: 
-    - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
-  tasks:
-    - name: module
-      shell: echo "priority_networks=x"
-      register: Fe
-    - name: add fe.conf
-      lineinfile:
-        dest: "{{ fe_conf_path }}"
-        line: "{{ Fe.stdout | replace('x',feconf) }}"
-    - name: start master
-      shell:
-        cmd: 
-          sh {{ doris_home }}/fe/bin/start_fe.sh --daemon
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: master, component: fe, operation: start}
 
-- hosts: "{{ cluster }}.follower"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
-  tasks:
-    - name: module
-      shell: echo "priority_networks=x"
-      register: Fe
-    - name: add fe.conf
-      lineinfile:
-        dest: "{{ fe_conf_path }}"
-        line: "{{ Fe.stdout | replace('x',feconf) }}"
-    - name: start follower
-      shell:
-        cmd: "sh {{ doris_home }}/fe/bin/start_fe.sh --helper {{ master }}:{{ edit_log_port }} --daemon"
+- ansible.builtin.import_playbook: plays/register.yml
+  vars: {component: fe, target_group: follower}
 
-- hosts: "{{ cluster }}.backends"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
-  tasks:
-    - name: module
-      shell: echo "priority_networks=x"
-      register: Be
-    - name: add be.conf
-      lineinfile:
-        dest: "{{ be_conf_path }}"
-        line: "{{ Fe.stdout | replace('x',beconf) }}"
-    - name: start all backends
-      shell:
-        cmd: "sh {{ doris_home }}/be/bin/start_be.sh --daemon"
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: follower, component: fe, operation: start, use_helper: true}
 
-- hosts: "{{ cluster }}.brokers"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
-  tasks:
-    - name: start all brokers
-      shell:
-        cmd: "sh {{ doris_home }}/apache_hdfs_broker/bin/start_broker.sh --daemon"
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: backends, component: be, operation: start}
+
+- ansible.builtin.import_playbook: plays/service.yml
+  vars: {target_group: brokers, component: broker, operation: start}

@@ -1,82 +1,75 @@
 ---
-- hosts: "{{ cluster }}.doris_hosts"
+- ansible.builtin.import_playbook: plays/validate.yml
+
+- name: Stage the release on all hosts before stopping any service
+  hosts: "{{ cluster }}.doris_hosts"
   remote_user: root
+  gather_facts: false
+  any_errors_fatal: true
   vars_files:
+    - ../conf/setup_vars.yml
     - ../conf/upgrade_vars.yml
+    - vars/main.yml
   tasks:
-    - name:  decompress new Doris Software packages
-      unarchive:
+    - name: Require full inventory validation and a separate release directory
+      ansible.builtin.assert:
+        that:
+          - hostvars['localhost'].doris_validated | default(false)
+          - newdoris_home is abs and doris_home is abs
+          - newdoris_home | dirname == newdoris_destpath
+          - newdoris_home != doris_home
+          - newdoris_home | basename not in ['', '.', '..']
+
+    - name: Create the staging parent
+      ansible.builtin.file:
+        path: "{{ newdoris_destpath }}"
+        state: directory
+
+    - name: Isolate each extraction from live and previously staged releases
+      ansible.builtin.tempfile:
+        path: "{{ newdoris_destpath }}"
+        state: directory
+        prefix: doris-release-
+      register: stage
+      when: not ansible_check_mode
+
+    - name: Extract the new package
+      ansible.builtin.unarchive:
         src: "{{ newdoris_filepath }}"
-        dest: "{{ newdoris_destpath }}"
-        copy: yes
+        dest: "{{ stage.path }}"
+      when: not ansible_check_mode
 
-    - name: export java home for start_fe
-      lineinfile: 
-        path: "{{ newdoris_home }}/fe/bin/start_fe.sh"
-        insertafter: "# java"
-        line: "export JAVA_HOME={{ java_home }}"
-    - name: export java home for broker
-      lineinfile:
-        path: "{{ newdoris_home }}/apache_hdfs_broker/bin/start_broker.sh"
-        insertafter: "# java"
-        line: "export JAVA_HOME={{ java_home }}"
-      ignore_errors: true
+    - name: Check required package files for each deployed component
+      ansible.builtin.include_tasks: tasks/check_release.yml
+      loop: [fe, be, broker]
+      loop_control:
+        loop_var: component
+      vars:
+        group_name: "{{ {'fe': 'frontends', 'be': 'backends', 'broker': 'brokers'}[component] }}"
+      when:
+        - not ansible_check_mode
+        - inventory_hostname in groups.get(cluster ~ '.' ~ group_name, [])
+        - component != 'broker' or upgrade_broker | default(true) | bool
 
-- hosts: "{{ cluster }}.backends"
+- ansible.builtin.import_playbook: plays/roll.yml
+  vars: {target_group: backends, component: be}
+
+- ansible.builtin.import_playbook: plays/roll.yml
+  vars: {target_group: brokers, component: broker}
+
+- ansible.builtin.import_playbook: plays/roll.yml
+  vars: {target_group: follower, component: fe}
+
+- ansible.builtin.import_playbook: plays/roll.yml
+  vars: {target_group: master, component: fe}
+
+- name: Remove this run's staging directory after success
+  hosts: "{{ cluster }}.doris_hosts"
+  gather_facts: false
   remote_user: root
-  vars_files:
-    - ../conf/upgrade_vars.yml
-    - ../conf/setup_vars.yml
   tasks:
-    - name: update backends
-      shell:
-        cmd: 
-          mv {{ newdoris_home }}/be/conf/be.conf {{ newdoris_home }}/be/conf/new_be.conf &&
-          sh {{ doris_home }}/be/bin/stop_be.sh &&
-          sleep 2 &&
-          cp -r {{ newdoris_home }}/be {{ doris_home }}/be/../ && 
-          sh {{ doris_home }}/be/bin/start_be.sh --daemon
-- hosts: "{{ cluster }}.brokers"
-  remote_user: root
-  vars_files:
-    - ../conf/upgrade_vars.yml
-    - ../conf/setup_vars.yml
-  tasks:
-    - name: update brokers
-      shell: 
-        cmd: 
-          mv {{ newdoris_home }}/apache_hdfs_broker/conf/apache_hdfs_broker.conf {{ newdoris_home }}/apache_hdfs_broker/conf/new_apache_hdfs_broker.conf &&
-          sh {{ doris_home }}/apache_hdfs_broker/bin/stop_broker.sh &&
-          sleep 2 &&
-          cp -r {{ newdoris_home }}/apache_hdfs_broker {{ doris_home }}/apache_hdfs_broker/../ &&
-          sh {{ doris_home }}/apache_hdfs_broker/bin/start_broker.sh --daemon 
-      ignore_errors: true
-      
-- hosts: "{{ cluster }}.follower"
-  remote_user: root
-  vars_files:
-    - ../conf/upgrade_vars.yml
-    - ../conf/setup_vars.yml
-  tasks:
-    - name:
-      shell:
-        cmd:  
-          mv {{ newdoris_home }}/fe/conf/fe.conf {{ newdoris_home }}/fe/conf/new_fe.conf &&
-          sh {{ doris_home }}/fe/bin/stop_fe.sh &&
-          sleep 2 &&
-          cp -r {{ newdoris_home }}/fe {{ doris_home }}/fe/../ &&
-          sh {{ doris_home }}/fe/bin/start_fe.sh --daemon
-- hosts: "{{ cluster }}.master"
-  remote_user: root
-  vars_files:
-    - ../conf/upgrade_vars.yml
-    - ../conf/setup_vars.yml
-  tasks:
-    - name:
-      shell:
-        cmd: 
-          mv {{ newdoris_home }}/fe/conf/fe.conf {{ newdoris_home }}/fe/conf/new_fe.conf &&
-          sh {{ doris_home }}/fe/bin/stop_fe.sh &&
-          sleep 2 &&
-          cp -r {{ newdoris_home }}/fe {{ doris_home }}/fe/../ &&
-          sh {{ doris_home }}/fe/bin/start_fe.sh --daemon 
+    - name: Remove extracted files
+      ansible.builtin.file:
+        path: "{{ stage.path }}"
+        state: absent
+      when: not ansible_check_mode and stage.path is defined

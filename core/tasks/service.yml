@@ -1,0 +1,31 @@
+---
+- name: "Check the {{ component }} service port"
+  ansible.builtin.wait_for:
+    host: "{{ node_address }}"
+    port: "{{ components[component].service_port }}"
+    timeout: 1
+    connect_timeout: 1
+    msg: Service port is closed
+  register: port_probe
+  failed_when: >-
+    port_probe.state is not defined and
+    (require_running | default(false) or port_probe.msg | default('') != 'Service port is closed')
+  check_mode: false
+
+- name: "{{ operation }} {{ component }}"
+  ansible.builtin.command:
+    argv: >-
+      {{ ['sh', component_dir ~ '/bin/' ~ operation ~ '_' ~ component ~ '.sh']
+         + (['--helper', master_address ~ ':' ~ edit_log_port] if use_helper | default(false) else [])
+         + (['--daemon'] if operation == 'start' else []) }}
+  environment:
+    JAVA_HOME: "{{ java_home }}"
+  when: (port_probe.state | default('') == 'started') == (operation == 'stop')
+
+- name: "Verify the {{ component }} port after {{ operation }}"
+  ansible.builtin.wait_for:
+    host: "{{ node_address }}"
+    port: "{{ components[component].service_port }}"
+    state: "{{ 'started' if operation == 'start' else 'stopped' }}"
+    timeout: "{{ doris_timeout | default(120) }}"
+  when: not ansible_check_mode

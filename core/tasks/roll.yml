@@ -1,0 +1,58 @@
+---
+- ansible.builtin.import_tasks: status.yml
+
+- name: Refuse to upgrade an offline node or a changed FE leader
+  ansible.builtin.assert:
+    that:
+      - current_member.get('alive', '') | lower == 'true'
+      - component != 'fe' or current_member.get('ismaster', '') | lower == ('true' if target_group == 'master' else 'false')
+      - component != 'be' or current_member.get('systemdecommissioned', 'false') | lower == 'false'
+
+- name: Reserve a backup directory on the installation filesystem
+  ansible.builtin.tempfile:
+    path: "{{ component_dir }}"
+    state: directory
+    prefix: previous-
+  register: backup_dir
+
+- name: Copy new binaries before downtime
+  ansible.builtin.command:
+    argv: [cp, -a, "{{ release_dir }}/{{ item }}", "{{ backup_dir.path }}/next-{{ item }}"]
+  loop: [bin, lib]
+
+- name: Record the recovery path
+  ansible.builtin.debug:
+    msg: "Old bin and lib will be kept at {{ backup_dir.path }}"
+
+- ansible.builtin.import_tasks: service.yml
+  vars:
+    operation: stop
+    require_running: true
+
+- name: Move old binaries into the backup
+  ansible.builtin.command:
+    argv: [mv, "{{ component_dir }}/{{ item }}", "{{ backup_dir.path }}/{{ item }}"]
+  loop: [bin, lib]
+
+- name: Activate the staged binaries
+  ansible.builtin.command:
+    argv: [mv, "{{ backup_dir.path }}/next-{{ item }}", "{{ component_dir }}/{{ item }}"]
+  loop: [bin, lib]
+
+- ansible.builtin.import_tasks: service.yml
+  vars:
+    operation: start
+
+- name: Wait for Doris to report this endpoint alive before advancing
+  ansible.builtin.command:
+    argv: "{{ mysql_argv }}"
+    stdin: "{{ components[component].show }};"
+    strip_empty_ends: false
+  delegate_to: "{{ master_host }}"
+  changed_when: false
+  register: health
+  until: >-
+    health.rc == 0 and
+    (health.stdout | doris_member(component, address, components[component].port, broker_name)).get('alive', '') | lower == 'true'
+  retries: "{{ doris_health_retries | default(30) }}"
+  delay: 4

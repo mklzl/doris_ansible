@@ -1,19 +1,13 @@
 ---
-- hosts: "{{ cluster }}.master"
-  remote_user: root
-  vars_files:
-    - ../conf/setup_vars.yml
-    - ../conf/{{ cluster }}.yml
-  tasks:
-    - name: add folower
-      shell:
-        cmd: echo "alter system add follower \"{{ item }}:{{ edit_log_port }}\";" | mysql -h127.0.0.1 -P{{ query_port }} -uroot
-      with_items: "{{follower}}"
-    - name: add backends
-      shell:
-        cmd: echo "alter system add BACKEND \"{{ item }}:{{ heartbeat_service_port }}\";" | mysql -h127.0.0.1 -P{{ query_port }} -uroot
-      with_items: "{{backends}}"
-    - name: add brokres
-      shell:
-        cmd: echo "alter system add broker broker1  \"{{ item }}:{{ broker_ipc_port }}\";" | mysql -h127.0.0.1 -P{{ query_port }} -uroot
-      with_items: "{{brokers}}"
+- ansible.builtin.import_playbook: plays/validate.yml
+  vars:
+    check_membership: true
+
+- ansible.builtin.import_playbook: plays/register.yml
+  vars: {component: fe, target_group: follower}
+
+- ansible.builtin.import_playbook: plays/register.yml
+  vars: {component: be, target_group: backends}
+
+- ansible.builtin.import_playbook: plays/register.yml
+  vars: {component: broker, target_group: brokers}

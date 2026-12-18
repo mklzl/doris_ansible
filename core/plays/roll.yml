@@ -1,0 +1,20 @@
+---
+- name: "Roll {{ target_group }} one node at a time"
+  hosts: "{{ cluster }}.{{ target_group }}"
+  remote_user: root
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  vars_files:
+    - ../../conf/setup_vars.yml
+    - ../../conf/upgrade_vars.yml
+    - ../vars/main.yml
+  vars:
+    address: "{{ node_address }}"
+    release_dir: "{{ stage.path }}/{{ newdoris_home | basename }}/{{ components[component].directory }}"
+  tasks:
+    - name: Upgrade a single component
+      ansible.builtin.include_tasks: ../tasks/roll.yml
+      when:
+        - not ansible_check_mode
+        - component != 'broker' or upgrade_broker | default(true) | bool
