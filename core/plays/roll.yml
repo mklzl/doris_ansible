@@ -11,7 +11,7 @@
     - ../vars/main.yml
   vars:
     address: "{{ node_address }}"
-    release_dir: "{{ stage.path }}/{{ newdoris_home | basename }}/{{ components[component].directory }}"
+    release_dir: "{{ release_home }}/{{ components[component].directory }}"
   tasks:
     - name: Upgrade a single component
       ansible.builtin.include_tasks: ../tasks/roll.yml

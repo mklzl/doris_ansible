@@ -1,5 +1,7 @@
 """Exercise real Ansible tasks with a temporary package, loopback ports and fake SQL."""
 import json
+import platform
+import tarfile
 import os
 from pathlib import Path
 import shutil
@@ -99,6 +101,31 @@ ansible_python_interpreter={sys.executable}
                 package.writestr(f"{prefix}/lib/version", version)
                 for op, cmd in (("start", "touch"), ("stop", "rm -f")):
                     package.writestr(f"{prefix}/bin/{op}_{component}.sh", f'{cmd} "{tmp}/{component}"\n')
+    major = os.environ.get("DORIS_SMOKE_MAJOR")
+    if major:
+        assert major in ("2", "3", "4")
+        arch = "arm64" if platform.machine() in ("arm64", "aarch64") else "x64-noavx2"
+        java = tmp / "jdk/bin/java"
+        java.parent.mkdir(parents=True)
+        version = "1.8.0_392" if major == "2" else "17.0.10"
+        java.write_text(f"""#!/bin/sh
+echo 'openjdk version "{version}"' >&2
+""")
+        java.chmod(0o700)
+        config.update(java_home=str(tmp / "jdk"), fe_conf_path="", be_conf_path="")
+        for index, name in enumerate(("old", "new")):
+            root = tmp / "source" / name
+            with zipfile.ZipFile(tmp / f"{name}.zip") as z:
+                z.extractall(root.parent)
+            for directory, artifact in (("fe", "fe.jar"), ("be", "doris_be"), ("apache_hdfs_broker", "broker.jar")):
+                (root / directory / "lib" / artifact).touch()
+                (root / directory / "conf" / f"{directory}.conf").write_text(
+                    "# keep\nJAVA_OPTS_FOR_JDK_17=-Xmx1g\npriority_networks = duplicate\n")
+            archive = tmp / f"apache-doris-{major}.0.{index}-bin-{arch}.tar.gz"
+            with tarfile.open(archive, "w:gz") as dist:
+                dist.add(root, arcname="different-root" if index == 0 else ".")
+            config["newdoris_filepath" if index else "doris_filepath"] = str(archive)
+
     mysql = tmp / "mysql"
     mysql.write_text(f"""#!/bin/sh
 read sql
@@ -121,6 +148,9 @@ esac
         content = (home / component / "conf" / f"{component}.conf").read_text()
         assert content.count("priority_networks") == 1 and "# keep" in content, content
         assert str(config[components[component]]) in content, content
+    if major:
+        assert (home / "fe/doris-meta").is_dir()
+        assert "JAVA_OPTS_FOR_JDK_17" in (home / "fe/conf/fe.conf").read_text()
     run("add_roles")
     assert "ALTER" not in log.read_text()
     (tmp / "missing").touch()

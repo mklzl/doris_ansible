@@ -15,6 +15,8 @@ import time
 
 import ansible
 
+from core.filter_plugins.doris_release import release, inspect_package
+
 from .plan import ROOT, initial_profile, plan, require, revision, stage, validate
 
 STATIC = Path(__file__).parent / "static"
@@ -49,6 +51,15 @@ class Console:
         write_json(self.directory / "jobs.json", self.jobs)
 
     def dispatch(self, route, data):
+        # Scanning a large archive must not block task logs or status requests.
+        if route == "/api/package":
+            path = data["path"]
+            info = release(path)
+            if data.get("inspect"):
+                require(info["modern"], "包结构检查适用于 Doris 2.x、3.x、4.x 标准二进制安装包")
+                require(Path(path).is_absolute() and Path(path).is_file(), "控制端找不到该安装包，请检查绝对路径")
+                return inspect_package(path, bool(data.get("broker")))
+            return info
         with self.lock:
             profiles = json.loads(self.profiles.read_text())
             if route == "/api/state":

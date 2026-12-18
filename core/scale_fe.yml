@@ -2,5 +2,8 @@
 - ansible.builtin.import_playbook: plays/validate.yml
   vars: {scale_component: fe}
 
+- ansible.builtin.import_playbook: plays/package.yml
+  vars: {package_operation: scale, scale_component: fe}
+
 - ansible.builtin.import_playbook: plays/scale.yml
   vars: {component: fe}

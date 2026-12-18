@@ -20,12 +20,11 @@
         msg: firewalld is running. Check the configured Doris ports between hosts.
       when: ansible_facts.services.get('firewalld.service', {}).get('state') == 'running'
 
-    - name: Verify the configured Java runtime
-      ansible.builtin.command:
-        argv: ["{{ java_home }}/bin/java", -version]
-      changed_when: false
-      check_mode: false
-      when: inventory_hostname in groups[cluster ~ '.frontends'] + groups.get(cluster ~ '.brokers', [])
+    - ansible.builtin.import_tasks: tasks/runtime.yml
+      vars:
+        legacy_check: true
+        release_info: "{{ doris_filepath | doris_release }}"
+        is_backend: "{{ inventory_hostname in groups.get(cluster ~ '.backends', []) }}"
 
     - name: Verify the MySQL client on the master
       ansible.builtin.command:
@@ -33,10 +32,3 @@
       changed_when: false
       check_mode: false
       when: inventory_hostname in groups[cluster ~ '.master']
-
-    - name: Verify AVX2 for packages that require it
-      ansible.builtin.command:
-        argv: [grep, -qw, avx2, /proc/cpuinfo]
-      changed_when: false
-      check_mode: false
-      when: inventory_hostname in groups.get(cluster ~ '.backends', []) and (doris_require_avx2 | default(true) | bool)

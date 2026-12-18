@@ -1,9 +1,17 @@
 ---
 - name: Create the component data directory
   ansible.builtin.file:
-    path: "{{ component_dir }}/{{ 'meta' if component == 'fe' else 'storage' }}"
+    path: "{{ component_dir }}/{{ ('doris-meta' if release_info.modern else 'meta') if component == 'fe' else 'storage' }}"
     state: directory
   when: component != 'broker'
+
+- name: Read packaged settings when a custom configuration was not provided
+  ansible.builtin.slurp:
+    src: "{{ component_dir }}/conf/{{ component }}.conf"
+  register: packaged_config
+  when:
+    - component != 'broker'
+    - not (fe_conf_path if component == 'fe' else be_conf_path) | default('')
 
 - name: Install the component configuration with the cluster network and ports
   ansible.builtin.template:
@@ -11,7 +19,7 @@
     dest: "{{ component_dir }}/conf/{{ component }}.conf"
     backup: true
   vars:
-    config_source: "{{ fe_conf_path if component == 'fe' else be_conf_path }}"
+    config_source: "{{ (fe_conf_path if component == 'fe' else be_conf_path) | default('') }}"
     settings: >-
       {{ dict(priority_networks=fe_ip_conf, edit_log_port=edit_log_port, query_port=query_port)
          if component == 'fe' else

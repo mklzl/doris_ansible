@@ -1,0 +1,20 @@
+---
+- name: Inspect the distribution once on the controller before contacting hosts
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../../conf/setup_vars.yml
+    - ../../conf/upgrade_vars.yml
+  vars:
+    package_path: "{{ newdoris_filepath if package_operation == 'upgrade' else doris_filepath }}"
+    needs_broker: >-
+      {{ scale_component == 'broker' if package_operation == 'scale'
+         else (groups.get(cluster ~ '.brokers', []) | length > 0 and
+               (package_operation != 'upgrade' or upgrade_broker | default(true) | bool)) }}
+  tasks:
+    - name: Inspect FE, BE and requested Broker files
+      ansible.builtin.set_fact:
+        doris_package: "{{ package_path | doris_inspect_package(needs_broker) }}"
+      when: package_operation != 'scale' or action == 'out'

@@ -15,7 +15,7 @@
 - name: "{{ operation }} {{ component }}"
   ansible.builtin.command:
     argv: >-
-      {{ ['sh', component_dir ~ '/bin/' ~ operation ~ '_' ~ component ~ '.sh']
+      {{ ['bash', component_dir ~ '/bin/' ~ operation ~ '_' ~ component ~ '.sh']
          + (['--helper', master_address ~ ':' ~ edit_log_port] if use_helper | default(false) else [])
          + (['--daemon'] if operation == 'start' else []) }}
   environment:
