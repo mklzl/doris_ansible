@@ -1,11 +1,50 @@
 ---
+- name: Check the destination of the integrated distribution
+  ansible.builtin.assert:
+    that:
+      - package_home is abs and package_dest is abs
+      - package_home | dirname == package_dest
+      - package_home | basename not in ['', '.', '..']
+    fail_msg: Set doris_home to a directory directly under dest_filepath.
+  when: release_info.modern
+
 - name: Create the package destination
   ansible.builtin.file:
     path: "{{ package_dest }}"
     state: directory
 
-- name: Extract a new release without overwriting a deployed installation
+- name: Extract a legacy package with its original layout
   ansible.builtin.unarchive:
     src: "{{ package_file }}"
     dest: "{{ package_dest }}"
     creates: "{{ package_home }}"
+  when: not release_info.modern
+
+- name: Check for an existing installation
+  ansible.builtin.stat:
+    path: "{{ package_home }}"
+  register: installed
+  when: release_info.modern
+
+- name: Install a fresh integrated release without replacing an existing directory
+  when: release_info.modern and not installed.stat.exists and not ansible_check_mode
+  block:
+    - name: Stage on the installation filesystem
+      ansible.builtin.tempfile:
+        path: "{{ package_dest }}"
+        state: directory
+        prefix: doris-install-
+      register: stage
+    - ansible.builtin.import_tasks: extract.yml
+      vars:
+        archive_path: "{{ package_file }}"
+    - name: Activate the extracted distribution
+      ansible.builtin.command:
+        argv: [mv, "{{ release_home }}", "{{ package_home }}"]
+        creates: "{{ package_home }}"
+  always:
+    - name: Clean the temporary installation files
+      ansible.builtin.file:
+        path: "{{ stage.path }}"
+        state: absent
+      when: stage.path is defined

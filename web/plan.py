@@ -10,6 +10,8 @@ import shutil
 
 import yaml
 
+from core.filter_plugins.doris_release import release
+
 ROOT = Path(__file__).resolve().parents[1]
 OPERATIONS = {
     "deploy": "集群部署", "check_env": "环境检查", "setup": "安装集群",
@@ -84,8 +86,12 @@ def validate(profile):
     for key in (*PORTS, "ssh_port", "doris_timeout"):
         require(type(profile[key]) is int and 1 <= profile[key] <= 65535, f"{key} 应为 1 到 65535 的整数")
     require(len(set(profile[k] for k in PORTS)) == len(PORTS), "Doris 服务端口不能重复")
+    for key in ("doris_filepath", "newdoris_filepath"):
+        release(profile[key])
     for key in (*SETUP_PATHS, *UPGRADE_PATHS):
         path = profile[key]
+        if key in ("fe_conf_path", "be_conf_path") and path == "":
+            continue
         require(re.fullmatch(r"/[a-zA-Z0-9_./+@ -]{1,1023}", path) and not path.endswith("/")
                 and ".." not in Path(path).parts and str(Path(path)) == path and not path.startswith("//"),
                 f"{key} 请使用规范的绝对路径，不要以 / 结尾")
@@ -147,6 +153,14 @@ def plan(profile, request):
     if op == "upgrade":
         require(str(Path(profile["newdoris_home"]).parent) == profile["newdoris_destpath"]
                 and profile["newdoris_home"] != profile["doris_home"], "请检查升级目录，必须与原安装目录分开，并位于解压目录下")
+    package = None
+    if op == "upgrade":
+        package = release(profile["newdoris_filepath"])
+    elif op in ("deploy", "check_env", "setup") or extra.get("action") == "out":
+        package = release(profile["doris_filepath"])
+        if package["modern"]:
+            require(str(Path(profile["doris_home"]).parent) == profile["dest_filepath"],
+                    "Doris 安装目录必须是解压目录的直接子目录")
     commands = []
     for step in steps:
         argv = ["ansible-playbook", "-i", "inventory.yml", "-e", json.dumps(extra, separators=(",", ":")),
@@ -157,6 +171,8 @@ def plan(profile, request):
     result = dict(name=profile["name"], operation=op, label=label, mode=mode, steps=steps, master=master,
                   targets=targets, component=component, commands=[shlex.join(c) for c in commands],
                   revision=revision(profile))
+    if package:
+        result["package"] = package
     result["id"] = revision(result)
     return result, commands
 

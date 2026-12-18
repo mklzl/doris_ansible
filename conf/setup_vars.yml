@@ -3,10 +3,13 @@ heartbeat_service_port: 9050
 edit_log_port: 9010
 query_port: 9030
 broker_ipc_port: 8000
-doris_filepath: /home/doris_ansible/PALO-0.15.1-rc09-binary.tar.gz
-dest_filepath: /home/doris_ansible
-doris_home: /home/doris_ansible/PALO-0.15.1-rc09-binary
-fe_conf_path: /home/doris_ansible/fe.conf
-be_conf_path: /home/doris_ansible/be.conf
-java_home: /usr/java/jdk1.8.0_131
 
+# Example only. Keep the original binary filename so CPU and JDK checks apply.
+doris_filepath: /home/doris_ansible/apache-doris-3.0.7-bin-x64.tar.gz
+dest_filepath: /home/doris_ansible
+doris_home: /home/doris_ansible/apache-doris-3.0.7-bin-x64
+# Empty strings keep the release's own configuration and JVM options.
+fe_conf_path: ""
+be_conf_path: ""
+# Set the actual JDK path on all hosts. Use JDK 8 for 2.x and 17 for 3.x/4.x.
+java_home: /usr/lib/jvm/java-17

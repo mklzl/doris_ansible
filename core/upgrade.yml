@@ -1,6 +1,9 @@
 ---
 - ansible.builtin.import_playbook: plays/validate.yml
 
+- ansible.builtin.import_playbook: plays/package.yml
+  vars: {package_operation: upgrade}
+
 - name: Stage the release on all hosts before stopping any service
   hosts: "{{ cluster }}.doris_hosts"
   remote_user: root
@@ -20,6 +23,8 @@
           - newdoris_home != doris_home
           - newdoris_home | basename not in ['', '.', '..']
 
+    - ansible.builtin.import_tasks: tasks/runtime.yml
+
     - name: Create the staging parent
       ansible.builtin.file:
         path: "{{ newdoris_destpath }}"
@@ -37,7 +42,17 @@
       ansible.builtin.unarchive:
         src: "{{ newdoris_filepath }}"
         dest: "{{ stage.path }}"
-      when: not ansible_check_mode
+      when: not ansible_check_mode and not release_info.modern
+
+    - name: Resolve the legacy package directory
+      ansible.builtin.set_fact:
+        release_home: "{{ stage.path }}/{{ newdoris_home | basename }}"
+      when: not ansible_check_mode and not release_info.modern
+
+    - ansible.builtin.import_tasks: tasks/extract.yml
+      vars:
+        archive_path: "{{ newdoris_filepath }}"
+      when: not ansible_check_mode and release_info.modern
 
     - name: Check required package files for each deployed component
       ansible.builtin.include_tasks: tasks/check_release.yml

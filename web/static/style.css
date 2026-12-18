@@ -1461,3 +1461,25 @@ pre {
     text-align: right;
   }
 }
+.package-builder {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.25fr auto;
+  gap: 12px;
+  align-items: end;
+}
+.package-builder label {
+  min-width: 0;
+}
+#package-info {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 815px) {
+  .package-builder {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 400px) {
+  .package-builder {
+    grid-template-columns: 1fr;
+  }
+}

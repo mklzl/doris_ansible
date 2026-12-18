@@ -1,4 +1,6 @@
-{% for line in lookup('ansible.builtin.file', config_source, rstrip=false).splitlines() %}
+{% set base = lookup('ansible.builtin.file', config_source, rstrip=false) if config_source else packaged_config.content | b64decode %}
+{% set base = base | doris_integrated_config if release_info.modern else base %}
+{% for line in base.splitlines() %}
 {% if not line is match('^\s*(' ~ (settings.keys() | join('|')) ~ ')\s*=') %}
 {{ line }}
 {% endif %}

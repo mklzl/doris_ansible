@@ -1,0 +1,18 @@
+---
+- name: Create an empty directory for the release
+  ansible.builtin.file:
+    path: "{{ stage.path }}/tree"
+    state: directory
+
+- name: Copy the verified distribution to staging
+  ansible.builtin.copy:
+    src: "{{ archive_path }}"
+    dest: "{{ stage.path }}/release.tar"
+
+- name: Extract the archive without relying on the filename for its top directory
+  ansible.builtin.command:
+    argv: [tar, -xf, "{{ stage.path }}/release.tar", -C, "{{ stage.path }}/tree"]
+
+- name: Resolve the FE and BE parent from the archive contents
+  ansible.builtin.set_fact:
+    release_home: "{{ stage.path }}/tree{{ '' if release_info.root == '.' else '/' ~ release_info.root }}"

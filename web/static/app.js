@@ -157,6 +157,7 @@ function render() {
     upgrade: upgradePage,
     history: historyPage,
   }[page]();
+  if ($("#package-info")) showPackage();
 }
 const roleLabel = { master: "FE Master", follower: "FE Follower", be: "BE", broker: "Broker" };
 const badges = (n) =>
@@ -250,14 +251,14 @@ const fieldLabels = {
   dest_filepath: "解压目录",
   doris_home: "Doris 安装目录",
   java_home: "JAVA_HOME",
-  fe_conf_path: "fe.conf · 控制端",
-  be_conf_path: "be.conf · 控制端",
+  fe_conf_path: "fe.conf · 留空使用包内配置",
+  be_conf_path: "be.conf · 留空使用包内配置",
   ssh_user: "SSH 用户",
   ssh_port: "SSH 端口",
   doris_mysql_user: "MySQL 用户",
   doris_broker_name: "Broker 名称",
   doris_timeout: "启停超时（秒）",
-  doris_require_avx2: "检查 BE 的 AVX2 支持",
+  doris_require_avx2: "检查 BE 的 AVX2 支持（标准包自动判断）",
   fe_ip_conf: "FE 网段",
   be_ip_conf: "BE 网段",
   query_port: "查询端口",
@@ -280,9 +281,104 @@ const fields = (title, keys) =>
       return `<label>${fieldLabels[k]}<input data-field="${k}" type="${typeof value === "number" ? "number" : "text"}" value="${esc(value)}"></label>`;
     })
     .join("")}</div></section>`;
+
+function packagePanel() {
+  const upgrading = page === "upgrade";
+  const path = draft[upgrading ? "newdoris_filepath" : "doris_filepath"];
+  const version =
+    path
+      .split("/")
+      .pop()
+      .match(/doris-([234]\.\d+\.\d+(?:\.\d+)?(?:-rc\d+)?)-bin-/i)?.[1] || "";
+  const arch = /arm64|aarch64/i.test(path) ? "arm64" : /noavx2/i.test(path) ? "x64-noavx2" : "x64";
+  return `<section class="panel">
+    ${head(upgrading ? "存算一体升级包" : "存算一体安装包", btn("inspect-package", "检查包结构", "box", "link"))}
+    <div class="body stack">
+      <div class="package-builder">
+        <label class="field">版本系列<select id="major">${["2", "3", "4"].map((n) => `<option value="${n}" ${n === (version[0] || "3") ? "selected" : ""}>Doris ${n}.x</option>`).join("")}</select></label>
+        <label class="field">完整版本号<input id="version" value="${esc(version || "3.0.7")}" placeholder="例如 3.0.7"></label>
+        <label class="field">目标架构<select id="arch">${[
+          ["x64", "x64 · AVX2"],
+          ["x64-noavx2", "x64 · 无 AVX2"],
+          ["arm64", "ARM64"],
+        ]
+          .map(
+            ([value, label]) =>
+              `<option value="${value}" ${arch === value ? "selected" : ""}>${label}</option>`,
+          )
+          .join("")}</select></label>
+        ${btn("use-package", "生成路径", "check", "btn")}
+      </div>
+      <small>按当前目录填写包路径和版本目录，不会下载文件。${upgrading ? "请核对升级路径与版本兼容性。" : "生成后默认使用包内 FE、BE 配置，可在下方改为自定义文件。"}请确认目标机的 JAVA_HOME。</small>
+      <div class="notice" role="status" id="package-info">正在识别已填写的安装包…</div>
+    </div>
+  </section>`;
+}
+
+function releaseText(info) {
+  if (!info.modern) return "兼容模式 · 使用原有安装包目录和环境设置";
+  return `Doris ${info.version} · 存算一体 · ${info.arch === "arm64" ? "ARM64" : info.avx2 ? "x64 AVX2" : "x64 无 AVX2"} · JDK ${info.java.join(" / ")}`;
+}
+
+let releaseTimer,
+  releaseRequest = 0;
+async function showPackage(inspect = false) {
+  const output = $("#package-info");
+  if (!output) return;
+  const request = ++releaseRequest;
+  const upgrading = page === "upgrade";
+  const path = draft[upgrading ? "newdoris_filepath" : "doris_filepath"];
+  const broker = draft.nodes.some((n) => n.roles.includes("broker")) && (!upgrading || draft.upgrade_broker);
+  output.className = "notice";
+  if (inspect) output.textContent = "正在控制端读取压缩包目录，请稍候…";
+  try {
+    const info = await api("package", { path, broker, inspect });
+    if (request !== releaseRequest) return;
+    output.textContent =
+      releaseText(info) + (inspect ? ` · 结构检查通过，包内根目录为 ${info.root}` : " · 按文件名识别");
+    const avx = $('[data-field="doris_require_avx2"]');
+    if (avx) {
+      avx.disabled = info.modern;
+      avx.checked = info.modern ? info.avx2 : draft.doris_require_avx2;
+    }
+  } catch (err) {
+    if (request !== releaseRequest) return;
+    output.className = "notice warning";
+    output.textContent = err.message;
+  }
+}
+
+async function usePackage() {
+  const version = $("#version").value.trim(),
+    major = $("#major").value;
+  if (!version.startsWith(major + ".") || !/^[234]\.\d+\.\d+(?:\.\d+)?(?:-rc\d+)?$/.test(version)) {
+    $("#package-info").textContent = `请输入 ${major}.x 系列完整版本号`;
+    return;
+  }
+  const upgrading = page === "upgrade",
+    key = upgrading ? "newdoris_filepath" : "doris_filepath";
+  const name = `apache-doris-${version}-bin-${$("#arch").value}`;
+  const dirname = draft[key].slice(0, draft[key].lastIndexOf("/"));
+  draft[key] = `${dirname}/${name}.tar.gz`;
+  draft[upgrading ? "newdoris_home" : "doris_home"] =
+    `${draft[upgrading ? "newdoris_destpath" : "dest_filepath"].replace(/\/+$/, "")}/${name}`;
+  if (!upgrading) {
+    draft.fe_conf_path = "";
+    draft.be_conf_path = "";
+    draft.doris_require_avx2 = $("#arch").value === "x64";
+  }
+  const javaKey = upgrading ? "upgrade_java_home" : "java_home";
+  if (["/usr/java/jdk1.8.0_131", "/usr/lib/jvm/java-8", "/usr/lib/jvm/java-17"].includes(draft[javaKey])) {
+    draft[javaKey] = major === "2" ? "/usr/lib/jvm/java-8" : "/usr/lib/jvm/java-17";
+  }
+  render();
+  toast("路径已填写，请核对后保存");
+}
+
 function configPage() {
   return (
     heading("安装包和配置文件使用控制端绝对路径，其余路径均位于目标主机。") +
+    packagePanel() +
     fields("安装与配置文件", "doris_filepath dest_filepath doris_home java_home fe_conf_path be_conf_path") +
     fields(
       "网络与端口",
@@ -348,6 +444,7 @@ function scalePage() {
 function upgradePage() {
   return (
     heading("先检查安装包结构，再逐台替换 bin 和 lib，保留配置、元数据和数据目录。") +
+    packagePanel() +
     fields("升级参数", "newdoris_filepath newdoris_destpath newdoris_home upgrade_java_home upgrade_broker") +
     `<section class="panel">${head("升级顺序")}<div class="body stack"><div class="row wrap" id="order">${order()}</div>
     <div class="notice warning">升级前请核对版本兼容性，备份元数据并检查副本状态。健康检查失败将停止后续升级，不会自动回滚。</div></div></section>
@@ -457,6 +554,7 @@ async function preview(op, commandsOnly = false) {
   openModal(
     (commandsOnly ? "命令预览" : "确认操作") + " · " + esc(task.label),
     details +
+      (task.package ? `<div class="notice">${esc(releaseText(task.package))}</div>` : "") +
       `<div class="notice ${live() ? "warning" : ""}">${message}</div>
     <div class="between"><h3>Ansible 命令</h3>${btn("copy", "复制", "copy", "link")}</div><pre id="commands">${esc(task.commands.join("\n\n"))}</pre>
     <small>命令在本次任务的独立目录中执行，inventory.yml 和配置文件由控制台生成。</small>` +
@@ -520,7 +618,13 @@ modal.addEventListener("close", () => {
 document.addEventListener("input", (e) => {
   const el = e.target,
     d = el.dataset;
+  if (el.id === "major") $("#version").value = { 2: "2.1.7", 3: "3.0.7", 4: "4.0.1" }[el.value];
   if (d.field) {
+    if (["doris_filepath", "newdoris_filepath", "upgrade_broker"].includes(d.field)) {
+      clearTimeout(releaseTimer);
+      releaseRequest++;
+      releaseTimer = setTimeout(() => showPackage(), 250);
+    }
     draft[d.field] =
       el.type === "checkbox" ? el.checked : el.type === "number" ? Number(el.value) : el.value.trim();
     if (d.field === "upgrade_broker") $("#order").innerHTML = order();
@@ -551,6 +655,13 @@ document.addEventListener("click", async (e) => {
   el.disabled = true;
   try {
     switch (a) {
+      case "inspect-package":
+        clearTimeout(releaseTimer);
+        await showPackage(true);
+        break;
+      case "use-package":
+        await usePackage();
+        break;
       case "nav":
         navigate(v);
         break;

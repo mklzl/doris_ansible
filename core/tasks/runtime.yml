@@ -1,0 +1,37 @@
+---
+- name: Identify the host CPU
+  ansible.builtin.command:
+    argv: [uname, -m]
+  register: host_cpu
+  changed_when: false
+  check_mode: false
+  when: release_info.modern
+
+- name: Require a matching CPU architecture
+  ansible.builtin.assert:
+    that: host_cpu.stdout | lower in (['aarch64', 'arm64'] if release_info.arch == 'arm64' else ['x86_64', 'amd64'])
+    fail_msg: "Doris {{ release_info.version }} ({{ release_info.arch }}) does not match {{ host_cpu.stdout }}"
+  when: release_info.modern
+
+- name: Read Java from the configured JAVA_HOME
+  ansible.builtin.command:
+    argv: ["{{ java_home }}/bin/java", -version]
+  register: java_runtime
+  changed_when: false
+  check_mode: false
+  when: release_info.modern or (legacy_check | default(false) and inventory_hostname in groups[cluster ~ '.frontends'] + groups.get(cluster ~ '.brokers', []))
+
+- name: Check the JDK of every Doris process, including BE
+  ansible.builtin.assert:
+    that: (java_runtime.stderr ~ java_runtime.stdout) | doris_java_major in release_info.java
+    fail_msg: "Doris {{ release_info.version }} requires JDK {{ release_info.java | join(' / ') }}. Check {{ java_home }}."
+  when: release_info.modern
+
+- name: Check AVX2 only on BE nodes with an AVX2 build
+  ansible.builtin.command:
+    argv: [grep, -qw, avx2, /proc/cpuinfo]
+  changed_when: false
+  check_mode: false
+  when:
+    - is_backend
+    - release_info.avx2 if release_info.modern else (legacy_check | default(false) and doris_require_avx2 | default(true) | bool)

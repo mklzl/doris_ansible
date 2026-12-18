@@ -17,6 +17,9 @@
     - name: Prepare a new component
       when: direction == 'out'
       block:
+        - ansible.builtin.import_tasks: ../tasks/runtime.yml
+          vars:
+            is_backend: "{{ component == 'be' }}"
         - ansible.builtin.import_tasks: ../tasks/unpack.yml
           vars:
             package_file: "{{ doris_filepath }}"

@@ -3,6 +3,9 @@
   vars:
     check_membership: true
 
+- ansible.builtin.import_playbook: plays/package.yml
+  vars: {package_operation: setup}
+
 - name: Install Doris and configure only the services assigned to each host
   hosts: "{{ cluster }}.doris_hosts"
   remote_user: root
@@ -14,6 +17,7 @@
     - vars/main.yml
   tasks:
     - ansible.builtin.import_tasks: tasks/require_validation.yml
+    - ansible.builtin.import_tasks: tasks/runtime.yml
     - ansible.builtin.import_tasks: tasks/unpack.yml
       vars:
         package_file: "{{ doris_filepath }}"

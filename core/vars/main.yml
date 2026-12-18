@@ -1,4 +1,6 @@
 ---
+release_info: "{{ hostvars['localhost'].doris_package }}"
+is_backend: "{{ inventory_hostname in groups.get(cluster ~ '.backends', []) }}"
 master_host: "{{ groups[cluster ~ '.master'] | first }}"
 master_address: "{{ [master_host] | doris_addresses(hostvars) | first }}"
 node_address: "{{ [inventory_hostname] | doris_addresses(hostvars) | first }}"
